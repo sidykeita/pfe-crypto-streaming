@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 from datetime import datetime, timezone
 import websockets
 from aiokafka import AIOKafkaProducer
@@ -10,7 +11,7 @@ log = logging.getLogger("producer")
 
 SYMBOLS = ["btcusdt", "ethusdt", "solusdt"]
 URL = "wss://stream.binance.com:9443/stream?streams=" + "/".join(f"{s}@trade" for s in SYMBOLS)
-BOOTSTRAP = "localhost:19092"
+BOOTSTRAP = os.environ.get("BOOTSTRAP_SERVERS", "localhost:19092")
 TOPIC = "crypto.prices.raw"
 MAX_DELAY = 30
 
