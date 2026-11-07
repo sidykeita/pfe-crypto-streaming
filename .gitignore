@@ -1,0 +1,9 @@
+# Environnement virtuel Python : se recrée avec pip
+.venv/
+
+# Fichiers temporaires générés par Python
+__pycache__/
+*.pyc
+
+# Futur fichier de secrets (mots de passe, clés) : ne jamais le versionner
+.env
