@@ -4,7 +4,8 @@ from datetime import datetime, timezone
 import websockets
 from aiokafka import AIOKafkaProducer
 
-URL = "wss://stream.binance.com:9443/ws/btcusdt@trade"
+SYMBOLS = ["btcusdt", "ethusdt", "solusdt"]
+URL = "wss://stream.binance.com:9443/stream?streams=" + "/".join(f"{s}@trade" for s in SYMBOLS)
 BOOTSTRAP = "localhost:19092"
 TOPIC = "crypto.prices.raw"
 
@@ -17,7 +18,7 @@ async def main():
     try:
         async with websockets.connect(URL) as ws:
             async for message in ws:
-                trade = json.loads(message)
+                trade = json.loads(message)["data"]
                 raw = {
                     "trade_id": trade["t"],
                     "symbol": trade["s"],
