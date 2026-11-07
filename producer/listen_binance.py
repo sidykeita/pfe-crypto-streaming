@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import signal
 from datetime import datetime, timezone
 import websockets
 from aiokafka import AIOKafkaProducer
@@ -27,7 +28,7 @@ async def main():
     try:
         while True:
             try:
-                async with websockets.connect(URL) as ws:
+                async with websockets.connect(URL, close_timeout=2) as ws:
                     log.info("Connecté à Binance : %s", ", ".join(SYMBOLS))
                     delay = 1
                     async for message in ws:
@@ -57,7 +58,12 @@ async def main():
         await producer.stop()
         log.info("Producteur arrêté après %d messages", sent)
 
+def request_stop(signum, frame):
+    raise KeyboardInterrupt
+
+signal.signal(signal.SIGTERM, request_stop)
+
 try:
     asyncio.run(main())
 except KeyboardInterrupt:
-    log.info("Arrêt demandé (Ctrl+C)")
+    log.info("Arrêt demandé")
