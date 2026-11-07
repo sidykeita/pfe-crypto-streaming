@@ -56,4 +56,7 @@ async def main():
         await producer.stop()
         log.info("Producteur arrêté après %d messages", sent)
 
-asyncio.run(main())
+try:
+    asyncio.run(main())
+except KeyboardInterrupt:
+    log.info("Arrêt demandé (Ctrl+C)")
