@@ -1,8 +1,12 @@
 import asyncio
 import json
+import logging
 from datetime import datetime, timezone
 import websockets
 from aiokafka import AIOKafkaProducer
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("producer")
 
 SYMBOLS = ["btcusdt", "ethusdt", "solusdt"]
 URL = "wss://stream.binance.com:9443/stream?streams=" + "/".join(f"{s}@trade" for s in SYMBOLS)
@@ -15,8 +19,11 @@ def ms_to_iso(ms):
 async def main():
     producer = AIOKafkaProducer(bootstrap_servers=BOOTSTRAP)
     await producer.start()
+    log.info("Connecté à Redpanda sur %s", BOOTSTRAP)
+    sent = 0
     try:
         async with websockets.connect(URL) as ws:
+            log.info("Connecté à Binance : %s", ", ".join(SYMBOLS))
             async for message in ws:
                 trade = json.loads(message)["data"]
                 raw = {
@@ -31,7 +38,11 @@ async def main():
                     key=raw["symbol"].encode("utf-8"),
                     value=json.dumps(raw).encode("utf-8"),
                 )
+                sent += 1
+                if sent % 100 == 0:
+                    log.info("%d messages envoyés", sent)
     finally:
         await producer.stop()
+        log.info("Producteur arrêté après %d messages", sent)
 
 asyncio.run(main())
