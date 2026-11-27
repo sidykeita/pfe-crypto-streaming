@@ -1,0 +1,2 @@
+faust-streaming==0.15.4
+packaging==26.2

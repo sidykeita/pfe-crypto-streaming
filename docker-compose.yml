@@ -19,3 +19,12 @@ services:
       - redpanda
     restart: unless-stopped
     stop_grace_period: 15s
+
+  processor:
+    build: ./processor
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+    depends_on:
+      - redpanda
+    restart: unless-stopped
+    stop_grace_period: 15s
