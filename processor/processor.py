@@ -1,3 +1,5 @@
+from collections import deque
+from datetime import datetime, timedelta
 import logging
 import os
 
@@ -26,6 +28,9 @@ class Trade(faust.Record, serializer="json"):
 raw_topic = app.topic("crypto.prices.raw", value_type=Trade)
 # État en mémoire : perdu au redémarrage (simplification assumée du PoC)
 last_trade_id: dict[str, int] = {}
+WINDOW = timedelta(seconds=60)
+windows: dict[str, deque] = {}
+window_sums: dict[str, float] = {}
 
 @app.agent(raw_topic)
 async def process_trades(trades):
@@ -37,4 +42,16 @@ async def process_trades(trades):
             logger.warning("Doublon ignoré : %s %s", trade.symbol, trade.trade_id)
             continue
         last_trade_id[trade.symbol] = trade.trade_id
-        logger.info("Trade valide : %s %s %s", trade.symbol, trade.trade_id, trade.price)
+        ts = datetime.fromisoformat(trade.exchange_timestamp)
+        window = windows.setdefault(trade.symbol, deque())
+        window.append((ts, trade.price))
+        window_sums[trade.symbol] = window_sums.get(trade.symbol, 0.0) + trade.price
+        while window[0][0] < ts - WINDOW:
+            _, old_price = window.popleft()
+            window_sums[trade.symbol] -= old_price
+        moving_avg = window_sums[trade.symbol] / len(window)
+        variation_pct = (trade.price - window[0][1]) / window[0][1] * 100
+        logger.info(
+            "Trade valide : %s %s prix=%s moy=%.2f var=%.3f%%",
+            trade.symbol, trade.trade_id, trade.price, moving_avg, variation_pct,
+        )
