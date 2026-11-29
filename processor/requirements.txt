@@ -1,3 +1,4 @@
 faust-streaming==0.15.4
 packaging==26.2
 aiokafka[snappy]
+influxdb-client[async]==1.50.0

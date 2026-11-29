@@ -3,11 +3,18 @@ from datetime import datetime, timedelta, timezone
 import logging
 import os
 
+
 import faust
+from influxdb_client import Point, WritePrecision
+from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
 logger = logging.getLogger(__name__)
 
 BOOTSTRAP_SERVERS = os.environ.get("BOOTSTRAP_SERVERS", "localhost:19092")
+INFLUXDB_URL = os.environ.get("INFLUXDB_URL", "http://localhost:8086")
+INFLUXDB_ORG = os.environ["INFLUXDB_ORG"]
+INFLUXDB_BUCKET = os.environ["INFLUXDB_BUCKET"]
+INFLUXDB_TOKEN = os.environ["INFLUXDB_TOKEN"]
 SYMBOLS = {"BTCUSDT", "ETHUSDT", "SOLUSDT"}
 
 app = faust.App(
@@ -103,3 +110,30 @@ async def process_trades(trades):
                 is_alert=is_alert,
             ),
         )
+
+@app.agent(enriched_topic)
+async def store_trades(trades):
+    async with InfluxDBClientAsync(url=INFLUXDB_URL, token=INFLUXDB_TOKEN, org=INFLUXDB_ORG) as client:
+        write_api = client.write_api()
+        async for trade in trades:
+            event_time = datetime.fromisoformat(trade.exchange_timestamp)
+            time_ns = round(event_time.timestamp() * 1000) * 1_000_000 + trade.trade_id % 1_000_000
+            processed = datetime.fromisoformat(trade.processed_timestamp)
+            ingested = datetime.fromisoformat(trade.ingestion_timestamp)
+            latency_ms = (processed - ingested).total_seconds() * 1000
+            point = (
+                Point("crypto_enriched")
+                .tag("symbol", trade.symbol)
+                .field("price", float(trade.price))
+                .field("moving_avg", float(trade.moving_avg))
+                .field("std", float(trade.std))
+                .field("z_score", float(trade.z_score))
+                .field("variation_pct", float(trade.variation_pct))
+                .field("is_alert", bool(trade.is_alert))
+                .field("latency_ms", float(latency_ms))
+                .time(time_ns, write_precision=WritePrecision.NS)
+            )
+            try:
+                await write_api.write(bucket=INFLUXDB_BUCKET, record=point)
+            except Exception as exc:
+                logger.error("Echec ecriture InfluxDB : %s %s : %s", trade.symbol, trade.trade_id, exc)
