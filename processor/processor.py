@@ -1,5 +1,5 @@
 from collections import deque
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 import os
 
@@ -25,7 +25,22 @@ class Trade(faust.Record, serializer="json"):
     ingestion_timestamp: str
 
 
+class EnrichedTrade(faust.Record, serializer="json"):
+    trade_id: int
+    symbol: str
+    price: float
+    exchange_timestamp: str
+    ingestion_timestamp: str
+    processed_timestamp: str
+    moving_avg: float
+    std: float
+    z_score: float
+    variation_pct: float
+    is_alert: bool
+
+
 raw_topic = app.topic("crypto.prices.raw", value_type=Trade)
+enriched_topic = app.topic("crypto.prices.enriched", value_type=EnrichedTrade)
 # État en mémoire : perdu au redémarrage (simplification assumée du PoC)
 last_trade_id: dict[str, int] = {}
 WINDOW = timedelta(seconds=60)
@@ -70,4 +85,21 @@ async def process_trades(trades):
             "ALERTE" if is_alert else "Trade valide",
             trade.symbol, trade.trade_id, trade.price,
             moving_avg, std, z_score, variation_pct,
+        )
+
+        await enriched_topic.send(
+            key=trade.symbol.encode(),
+            value=EnrichedTrade(
+                trade_id=trade.trade_id,
+                symbol=trade.symbol,
+                price=trade.price,
+                exchange_timestamp=trade.exchange_timestamp,
+                ingestion_timestamp=trade.ingestion_timestamp,
+                processed_timestamp=datetime.now(timezone.utc).isoformat(),
+                moving_avg=moving_avg,
+                std=std,
+                z_score=z_score,
+                variation_pct=variation_pct,
+                is_alert=is_alert,
+            ),
         )
