@@ -29,8 +29,13 @@ raw_topic = app.topic("crypto.prices.raw", value_type=Trade)
 # État en mémoire : perdu au redémarrage (simplification assumée du PoC)
 last_trade_id: dict[str, int] = {}
 WINDOW = timedelta(seconds=60)
+SIGMA_THRESHOLD = 3
+MIN_TRADES = 30
+MIN_DEVIATION_PCT = 0.05
 windows: dict[str, deque] = {}
 window_sums: dict[str, float] = {}
+window_sq_sums: dict[str, float] = {}
+
 
 @app.agent(raw_topic)
 async def process_trades(trades):
@@ -46,12 +51,23 @@ async def process_trades(trades):
         window = windows.setdefault(trade.symbol, deque())
         window.append((ts, trade.price))
         window_sums[trade.symbol] = window_sums.get(trade.symbol, 0.0) + trade.price
+        window_sq_sums[trade.symbol] = window_sq_sums.get(trade.symbol, 0.0) + trade.price**2
         while window[0][0] < ts - WINDOW:
             _, old_price = window.popleft()
             window_sums[trade.symbol] -= old_price
-        moving_avg = window_sums[trade.symbol] / len(window)
+            window_sq_sums[trade.symbol] -= old_price**2
+        n = len(window)
+        moving_avg = window_sums[trade.symbol] / n
+        variance = max(window_sq_sums[trade.symbol] / n - moving_avg**2, 0.0)
+        std = variance**0.5
+        z_score = (trade.price - moving_avg) / std if std > 0 else 0.0
         variation_pct = (trade.price - window[0][1]) / window[0][1] * 100
-        logger.info(
-            "Trade valide : %s %s prix=%s moy=%.2f var=%.3f%%",
-            trade.symbol, trade.trade_id, trade.price, moving_avg, variation_pct,
+        deviation_pct = abs(trade.price - moving_avg) / moving_avg * 100
+        is_alert = n >= MIN_TRADES and abs(z_score) > SIGMA_THRESHOLD and deviation_pct >= MIN_DEVIATION_PCT
+        logger.log(
+            logging.WARNING if is_alert else logging.INFO,
+            "%s : %s %s prix=%s moy=%.2f ecart-type=%.4f z=%.2f var=%.3f%%",
+            "ALERTE" if is_alert else "Trade valide",
+            trade.symbol, trade.trade_id, trade.price,
+            moving_avg, std, z_score, variation_pct,
         )
