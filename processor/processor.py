@@ -94,7 +94,7 @@ async def process_trades(trades):
             moving_avg, std, z_score, variation_pct,
         )
 
-        await enriched_topic.send(
+        enriched_topic.send_soon(
             key=trade.symbol.encode(),
             value=EnrichedTrade(
                 trade_id=trade.trade_id,
@@ -113,27 +113,46 @@ async def process_trades(trades):
 
 @app.agent(enriched_topic)
 async def store_trades(trades):
+    latency_samples = []
     async with InfluxDBClientAsync(url=INFLUXDB_URL, token=INFLUXDB_TOKEN, org=INFLUXDB_ORG) as client:
         write_api = client.write_api()
-        async for trade in trades:
-            event_time = datetime.fromisoformat(trade.exchange_timestamp)
-            time_ns = round(event_time.timestamp() * 1000) * 1_000_000 + trade.trade_id % 1_000_000
-            processed = datetime.fromisoformat(trade.processed_timestamp)
-            ingested = datetime.fromisoformat(trade.ingestion_timestamp)
-            latency_ms = (processed - ingested).total_seconds() * 1000
-            point = (
-                Point("crypto_enriched")
-                .tag("symbol", trade.symbol)
-                .field("price", float(trade.price))
-                .field("moving_avg", float(trade.moving_avg))
-                .field("std", float(trade.std))
-                .field("z_score", float(trade.z_score))
-                .field("variation_pct", float(trade.variation_pct))
-                .field("is_alert", bool(trade.is_alert))
-                .field("latency_ms", float(latency_ms))
-                .time(time_ns, write_precision=WritePrecision.NS)
-            )
+        async for batch in trades.take(200, within=0.2):
+            points = []
+            ingested_times = []
+            for trade in batch:
+                event_time = datetime.fromisoformat(trade.exchange_timestamp)
+                time_ns = round(event_time.timestamp() * 1000) * 1_000_000 + trade.trade_id % 1_000_000
+                processed = datetime.fromisoformat(trade.processed_timestamp)
+                ingested = datetime.fromisoformat(trade.ingestion_timestamp)
+                ingested_times.append(ingested)
+                latency_ms = (processed - ingested).total_seconds() * 1000
+                points.append(
+                    Point("crypto_enriched")
+                    .tag("symbol", trade.symbol)
+                    .field("price", float(trade.price))
+                    .field("moving_avg", float(trade.moving_avg))
+                    .field("std", float(trade.std))
+                    .field("z_score", float(trade.z_score))
+                    .field("variation_pct", float(trade.variation_pct))
+                    .field("is_alert", bool(trade.is_alert))
+                    .field("latency_ms", float(latency_ms))
+                    .time(time_ns, write_precision=WritePrecision.NS)
+                )
+            if not points:
+                continue
             try:
-                await write_api.write(bucket=INFLUXDB_BUCKET, record=point)
+                await write_api.write(bucket=INFLUXDB_BUCKET, record=points)
             except Exception as exc:
-                logger.error("Echec ecriture InfluxDB : %s %s : %s", trade.symbol, trade.trade_id, exc)
+                logger.error("Echec ecriture InfluxDB : lot de %d points : %s", len(points), exc)
+                continue
+            now = datetime.now(timezone.utc)
+            for ingested in ingested_times:
+                latency_samples.append((now - ingested).total_seconds() * 1000)
+            if len(latency_samples) >= 1000:
+                ordered = sorted(latency_samples)
+                count = len(ordered)
+                logger.info(
+                    "Latence B+C sur %d messages : p50=%.0f p95=%.0f max=%.0f ms",
+                    count, ordered[count // 2], ordered[int(count * 0.95)], ordered[-1],
+                )
+                latency_samples.clear()
