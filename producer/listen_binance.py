@@ -49,7 +49,7 @@ async def main():
                         if sent % 100 == 0:
                             log.info("%d messages envoyés", sent)
                 reason = "fermée par Binance"
-            except (websockets.ConnectionClosed, OSError) as exc:
+            except (websockets.exceptions.WebSocketException, OSError) as exc:
                 reason = f"perdue ({exc})"
             log.warning("Connexion %s. Nouvelle tentative dans %d s", reason, delay)
             await asyncio.sleep(delay)
