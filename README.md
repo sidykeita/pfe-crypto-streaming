@@ -18,11 +18,7 @@ Architecture Kappa : toutes les données sont traitées comme un flux continu, s
 
 
 
-```
-
-Binance (WebSocket) -> producer -> Redpanda -> processor -> InfluxDB -> Grafana
-
-```
+Flux de données : `Binance (WebSocket) -> producer -> Redpanda -> processor -> InfluxDB -> Grafana`
 
 
 
@@ -42,43 +38,27 @@ Binance (WebSocket) -> producer -> Redpanda -> processor -> InfluxDB -> Grafana
 
 
 
+\## Prérequis
+
+
+
+\- Docker Desktop (Docker Compose inclus)
+
+\- une connexion Internet : le flux Binance est public, sans compte ni clé
+
+
+
 \## Lancer le projet
 
 
 
-1\. Se placer dans le dossier du projet, puis créer le fichier de configuration à partir du modèle :
+1\. Se placer dans le dossier du projet, puis créer le fichier de configuration à partir du modèle : `Copy-Item .env.example .env` (sous Linux ou macOS : `cp .env.example .env`). Ouvrir `.env` et remplacer chaque valeur : mots de passe au choix, et pour `INFLUXDB\_ADMIN\_TOKEN` une longue chaîne aléatoire. Mettre \*\*la même valeur\*\* pour `INFLUXDB\_READ\_TOKEN`.
 
-&#x20;  ```
-
-&#x20;  Copy-Item .env.example .env
-
-&#x20;  ```
-
-&#x20;  (sous Linux ou macOS : `cp .env.example .env`). Ouvrir `.env` et remplacer chaque valeur : mots de passe au choix, et pour `INFLUXDB\_ADMIN\_TOKEN` une longue chaîne aléatoire. Mettre \*\*la même valeur\*\* pour `INFLUXDB\_READ\_TOKEN`.
-
-
-
-2\. Démarrer toute la plateforme :
-
-&#x20;  ```
-
-&#x20;  docker compose up -d --build
-
-&#x20;  ```
-
-
+2\. Démarrer toute la plateforme : `docker compose up -d --build`
 
 3\. Ouvrir Grafana sur http://localhost:3000 (identifiants `GRAFANA\_ADMIN\_USER` et `GRAFANA\_ADMIN\_PASSWORD`). Le tableau de bord est chargé automatiquement.
 
-
-
-4\. Pour arrêter la plateforme :
-
-&#x20;  ```
-
-&#x20;  docker compose stop
-
-&#x20;  ```
+4\. Pour arrêter la plateforme : `docker compose stop`
 
 
 
